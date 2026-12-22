@@ -97,7 +97,35 @@ export function ResultsTable() {
         </tr>)}
       </tbody>
     </table>
-    <p className="pz-caption">{view.label}: one run per model and layout, ten shoppers. Qwen base is the earlier Nov 3 run. A = costco_back_anchor, B = neighborhood_express. Shade = size within each measure, not good or bad. Source: evidence-dashboard.json.</p>
+    <p className="pz-caption">Qwen base is the earlier Nov 3 run. A = costco_back_anchor, B = neighborhood_express. Shade = size within each measure.</p>
+  </div>;
+}
+
+/** Two grouped-bar panels for the same dashboard data: A vs B per model. Bar length is display geometry only. */
+function MetricBars({ metricId, title, skipLocal = false }: { metricId: (typeof RESULT_METRICS)[number]; title: string; skipLocal?: boolean }) {
+  const { data } = useDashboardData();
+  if (!data) return null;
+  const view = data.views.find(v => v.id === data.default_view)!;
+  const m = data.measures.find(x => x.id === metricId)!;
+  const models = view.models.filter(x => !(skipLocal && x.provider === 'local_mps'));
+  const top = Math.max(1e-9, ...models.flatMap(x => data.layouts.map(l => x.cells[l.id]?.metrics[metricId] ?? 0)));
+  return <figure className="pz-mbars" aria-label={title}>
+    <figcaption>{title}</figcaption>
+    {models.map(model => <div className="pz-mbars-row" key={model.id}>
+      <span>{SHORT[model.id] ?? model.label}</span>
+      <div>{data.layouts.map((l, i) => { const v = model.cells[l.id]?.metrics[metricId] ?? 0;
+        return <div className={`pz-mbar ${i ? 'is-b' : ''}`} key={l.id}><i style={{ width: `${Math.max(1, v / top * 100)}%` }}/><b>{format(v, m.unit)}</b></div>; })}</div>
+    </div>)}
+  </figure>;
+}
+
+export function ResultsCharts({ children }: { children?: ReactNode }) {
+  return <div className="pz-mbars-wrap">
+    <p className="pz-legend"><em><span className="is-pass"/>Layout A</em><em><span className="is-fail" style={{ background: 'var(--color-impulse)' }}/>Layout B</em></p>
+    <div className="pz-two">
+      <div><MetricBars metricId="impulse_units_per_trip" title="Impulse buys per trip"/>{Array.isArray(children) ? children[0] : null}</div>
+      <div><MetricBars metricId="provider_reported_cost_per_checkout_usd" title="OpenRouter cost per checkout" skipLocal/>{Array.isArray(children) ? children[1] : null}</div>
+    </div>
   </div>;
 }
 
@@ -367,6 +395,88 @@ export function ToolCallFlow() {
 }
 
 
+/* ── Fine-tuning flow: where the training data came from, how the adapter was trained, one real row ── */
+export function FinetuneFlow() {
+  return <figure className={`pz-sysd ${sketchFont.variable}`}>
+    <svg viewBox="0 0 1410 530" role="img" aria-label="Fine-tuning flow. 210 rule-teacher trips over 35 non-benchmark shoppers are run through the real core; only actions the core applied unchanged become training rows, 745 of 1,753. QLoRA trains small adapters on a frozen 4-bit Qwen2.5 7B and produces a 161.5 MB adapter. Below, one training row: the shopper's prompt as input and the teacher's JSON reply as the target.">
+      <defs>
+        <filter id="pz-rough" filterUnits="userSpaceOnUse" x="-50" y="-50" width="1520" height="640"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="3.2"/></filter>
+        <filter id="pz-rough-2" filterUnits="userSpaceOnUse" x="-50" y="-50" width="1520" height="640"><feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="2" seed="11"/><feDisplacementMap in="SourceGraphic" scale="2.6"/></filter>
+        {INKS.map(k => <pattern key={k} id={`pz-h-${k}`} width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+          <rect width="9" height="9" className="sd-hb"/><line x1="0" y1="0" x2="0" y2="9" className={`sd-hl ink-${k}`}/>
+        </pattern>)}
+        <marker id="pz-ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1,1 L9,5 L1,9" className="sd-ah"/></marker>
+        <marker id="pz-ah-core" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1,1 L9,5 L1,9" className="sd-ah is-core"/></marker>
+      </defs>
+
+      {[[115, '1 · Shoppers'], [345, '2 · Teacher'], [560, '3 · Core check'], [770, '4 · Training rows'], [1035, '5 · Train (QLoRA)'], [1300, '6 · Output']].map(([x, t]) =>
+        <Tx key={t as string} x={x as number} y={26} c="h">{t}</Tx>)}
+
+      <In n={0}>
+        <Sk k="src"><path d={cyl(20, 50, 190, 140)}/></Sk>
+        <Tx x={115} y={105} c="t">Shoppers</Tx><Tx x={115} y={128}>35 not in the benchmark</Tx><Tx x={115} y={149}>× 3 styles × 2 layouts</Tx>
+        <Tx x={115} y={174} c="e ink-src">210 trips</Tx>
+      </In>
+      <In n={1}>
+        <Ar d="M210,120 L246,120"/>
+        <Sk k="build"><rect x={250} y={50} width={190} height={140} rx={10}/></Sk>
+        <Tx x={345} y={96} c="t">Rule teacher</Tx><Tx x={345} y={120}>impulse tier picks</Tx><Tx x={345} y={141}>the next action</Tx>
+        <Tx x={345} y={171} c="e ink-build">no model, no cost</Tx>
+      </In>
+      <In n={2}>
+        <Ar d="M440,120 L476,120" core/>
+        <Sk k="core" fill="solid"><polygon points="480,120 560,56 640,120 560,184"/></Sk>
+        <Tx x={560} y={115} c="f">applied</Tx><Tx x={560} y={136} c="f">unchanged?</Tx>
+        <Ar d="M640,120 L676,120" core/><Tx x={658} y={108} c="l">yes</Tx>
+        <Ar d="M560,184 L560,226" core dash/><Tx x={572} y={222} c="l" a="start">no → dropped</Tx>
+      </In>
+      <In n={3}>
+        <Sk k="out"><path d={cyl(680, 50, 180, 140)}/></Sk>
+        <Tx x={770} y={105} c="t">745 rows</Tx><Tx x={770} y={128}>of 1,753 labels</Tx><Tx x={770} y={149}>split by shopper</Tx>
+        <Tx x={770} y={174} c="e ink-out">train / val / test</Tx>
+      </In>
+      <In n={4}>
+        <Ar d="M860,120 L896,120"/>
+        <Sk k="agent" fill="none"><rect x={900} y={50} width={270} height={140} rx={10}/></Sk>
+        <Sk k="agent"><rect x={915} y={66} width={115} height={108} rx={6}/></Sk>
+        <Tx x={972} y={108} c="f">Qwen2.5 7B</Tx><Tx x={972} y={130}>frozen</Tx><Tx x={972} y={151}>4-bit NF4</Tx>
+        <Tx x={1045} y={125} c="t">+</Tx>
+        <Sk k="build" fill="solid"><rect x={1062} y={80} width={96} height={38} rx={5}/><rect x={1062} y={124} width={96} height={38} rx={5}/></Sk>
+        <Tx x={1110} y={105} c="f">A</Tx><Tx x={1110} y={149} c="f">B</Tx>
+        <Tx x={1110} y={182} c="e ink-build">trained</Tx>
+        <Tx x={1035} y={214} c="l">A100 · 374 steps · about 1 h · rank 16</Tx>
+      </In>
+      <In n={5}>
+        <Ar d="M1170,120 L1206,120" core/>
+        <Sk k="core"><path d={doc(1210, 50, 180, 140)}/></Sk>
+        <Tx x={1300} y={105} c="t">LoRA adapter</Tx><Tx x={1300} y={128}>161.5 MB</Tx><Tx x={1300} y={149}>40.4M parameters</Tx>
+        <Tx x={1300} y={174} c="e ink-core">0.53% of the model</Tx>
+      </In>
+
+      <In n={7}>
+        <Tx x={20} y={262} c="h" a="start">One training row</Tx>
+        <Sk k="core" fill="solid"><rect x={20} y={280} width={800} height={200} rx={10}/></Sk>
+        <Tx x={40} y={310} c="t" a="start">Input · what the shopper sees</Tx>
+        <Tx x={40} y={340} a="start">Arjun Johnson · impulsive style (0.61) · budget $106.31</Tx>
+        <Tx x={40} y={364} a="start">Needs: Chicken Broth, Black Forest Ham, Body Wash, Half & Half, … 13 items</Tx>
+        <Tx x={40} y={388} a="start">Turn 6 of 120 · cart so far · allowed: move_up, move_down, grab, remove</Tx>
+        <Tx x={40} y={420} a="start" c="e ink-core">Reply with exactly one JSON object: step, product_id, reason.</Tx>
+        <Tx x={40} y={456} c="l" a="start">Layout A · decision 6 · label impulse_grab · about 11.5k tokens</Tx>
+      </In>
+      <In n={8}>
+        <Ar d="M820,380 L896,380" core/><Tx x={858} y={366} c="l">teacher</Tx><Tx x={858} y={402} c="l">answers</Tx>
+        <Sk k="agent" fill="solid"><rect x={900} y={280} width={490} height={200} rx={10}/></Sk>
+        <Tx x={920} y={310} c="t" a="start">Target · the reply it learns</Tx>
+        <Tx x={920} y={342} c="f" a="start">{'{"step": "grab", "product_id": "P0079",'}</Tx>
+        <Tx x={920} y={366} c="f" a="start">{' "reason": "Unplanned pick: Corn Tortillas'}</Tx>
+        <Tx x={920} y={390} c="f" a="start">{'  for $2.79 fits my budget; then back'}</Tx>
+        <Tx x={920} y={414} c="f" a="start">{'  to Chicken Broth."}'}</Tx>
+        <Tx x={920} y={456} c="l" a="start">loss counted on the reply only (about 35 tokens)</Tx>
+      </In>
+    </svg>
+  </figure>;
+}
+
 /* ── Screenshot of the real app, in a browser frame ─────────────────────── */
 export function Shot({ src, alt, caption, url = 'localhost:3000/replays' }: { src: string; alt: string; caption?: string; url?: string }) {
   return <figure className="pz-shot">
@@ -415,52 +525,30 @@ export function RecordSnapshot() {
 }
 
 
-/* ── Persona dial: the impulse setting vs what each shopper actually bought ─ */
-export function PersonaDial() {
-  const [mi, setMi] = useState(1);
-  const [layout, setLayout] = useState<'A' | 'B'>('A');
-  const [cut, setCut] = useState(0);
-  const [pick, setPick] = useState<number | null>(null);
-  const [probe, setProbe] = useState<'before' | 'after'>('before');
-  const model = persona.models[mi];
-  const pts = model.layouts[layout];
-  const W = 520, H = 300, P = { l: 44, r: 16, t: 14, b: 38 };
+/** Persona check as three small static scatters: impulse setting in the profile (x) against off-list units paid in the trip (y),
+ *  one dot per shopper, both layouts. Points come from the recorded Nov 17 runs (data/present-persona-response.json); nothing is computed here. */
+const PANEL_ORDER = ['gpt-6.1-terra', 'gpt-6-luna', 'qwen2.5-7b-impulse-v3-cuda'];
+const PANEL_NAME: Record<string, string> = { 'gpt-6.1-terra': 'Terra', 'gpt-6-luna': 'Luna', 'qwen2.5-7b-impulse-v3-cuda': 'Tuned Qwen' };
+export function PersonaPanels() {
+  const W = 260, H = 250, P = { l: 30, r: 10, t: 12, b: 34 };
   const maxN = 13, maxP = 0.7;
   const x = (v: number) => P.l + (v / maxP) * (W - P.l - P.r);
   const y = (n: number) => P.t + (1 - n / maxN) * (H - P.t - P.b);
-  const shown = pick !== null ? pts[pick] : null;
-  const pr = persona.probe[probe];
-  return <div className="pz-dial">
-    <div className="pz-dial-main">
-      <div className="pz-dial-ctl" role="group" aria-label="Choose model and layout">
-        {persona.models.map((m, i) => <button key={m.id} aria-pressed={i === mi} onClick={() => { setMi(i); setPick(null); }}>{m.label}</button>)}
-        <span className="pz-dial-sep"/>
-        {(['A', 'B'] as const).map(l => <button key={l} aria-pressed={l === layout} onClick={() => { setLayout(l); setPick(null); }}>Layout {l}</button>)}
-      </div>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Each dot is one shopper: the impulse setting in the profile against impulse buys in the trip, for ${model.label}, Layout ${layout}.`}>
-        {[0, 4, 8, 12].map(n => <g key={n}><line x1={P.l} x2={W - P.r} y1={y(n)} y2={y(n)} className="grid"/><text x={P.l - 8} y={y(n) + 4} textAnchor="end">{n}</text></g>)}
-        {[0, 0.2, 0.4, 0.6].map(v => <text key={v} x={x(v)} y={H - 20} textAnchor="middle">{v.toFixed(1)}</text>)}
-        <line x1={x(cut)} x2={x(cut)} y1={P.t} y2={H - P.b} className="cut"/>
-        <text x={W / 2} y={H - 3} textAnchor="middle" className="axis">impulse setting in the profile</text>
-        <text x={12} y={H / 2} textAnchor="middle" transform={`rotate(-90 12 ${H / 2})`} className="axis">impulse buys in the trip</text>
-        {pts.map((d, i) => <circle key={d.id} cx={x(d.p)} cy={y(d.n)} r={i === pick ? 8 : 6} tabIndex={0}
-          className={`${d.p >= cut ? 'on' : 'off'}${i === pick ? ' pick' : ''}`}
-          onMouseEnter={() => setPick(i)} onFocus={() => setPick(i)} onClick={() => setPick(i)}><title>{d.name}</title></circle>)}
-        {pts.filter(d => d.id === 'C0007').map(d => <text key="isa" x={x(d.p)} y={y(d.n) - 12} textAnchor="middle" className="tag">{d.name}</text>)}
-      </svg>
-      <label className="pz-slider">Show shoppers with setting ≥ <b>{cut.toFixed(2)}</b>
-        <input type="range" min={0} max={0.7} step={0.01} value={cut} onChange={e => setCut(Number(e.target.value))}/></label>
-      <p className="pz-dial-read" aria-live="polite">{shown ? <><b>{shown.name}</b> · setting {shown.p.toFixed(2)} → <b>{shown.n}</b> impulse {shown.n === 1 ? 'buy' : 'buys'}</> : 'Hover a dot: one dot is one shopper in one recorded trip.'}</p>
+  const models = PANEL_ORDER.map(id => persona.models.find(m => m.id === id)!).filter(Boolean);
+  return <div className="pz-panels">
+    <div className="pz-panels-grid">
+      {models.map(m => <figure key={m.id} className="pz-panel">
+        <figcaption>{PANEL_NAME[m.id] ?? m.label}</figcaption>
+        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${PANEL_NAME[m.id] ?? m.label}: impulse setting in the profile against impulse buys in the trip, one dot per shopper, both layouts.`}>
+          {[0, 4, 8, 12].map(n => <g key={n}><line x1={P.l} x2={W - P.r} y1={y(n)} y2={y(n)} className="grid"/><text x={P.l - 6} y={y(n) + 4} textAnchor="end">{n}</text></g>)}
+          {[0, 0.2, 0.4, 0.6].map(v => <text key={v} x={x(v)} y={H - 18} textAnchor="middle">{v.toFixed(1)}</text>)}
+          <text x={W / 2 + 10} y={H - 2} textAnchor="middle" className="axis">impulse setting</text>
+          {(['B', 'A'] as const).flatMap(l => m.layouts[l].map(d => <circle key={`${l}${d.id}`} cx={x(d.p)} cy={y(d.n)} r={5.5} className={l === 'A' ? 'dot-a' : 'dot-b'}><title>{d.name} · Layout {l} · setting {d.p.toFixed(2)} → {d.n} impulse units</title></circle>))}
+          {m.layouts.A.filter(d => d.id === 'C0007' && m.id === 'gpt-6.1-terra').map(d => <text key="isa" x={x(d.p) - 8} y={y(d.n) - 8} textAnchor="end" className="tag">{d.name}</text>)}
+        </svg>
+      </figure>)}
     </div>
-    <div className="pz-dial-probe">
-      <p className="pz-eyebrow">Turn one dial · {persona.probe.shopper}</p>
-      <div className="pz-dial-ctl" role="group" aria-label="Impulse setting">
-        {(['before', 'after'] as const).map(k => <button key={k} aria-pressed={k === probe} onClick={() => setProbe(k)}>impulse {persona.probe[k].p.toFixed(2)}</button>)}
-      </div>
-      <div className="pz-dial-bar" aria-hidden="true"><i style={{ height: `${pr.units / 12 * 100}%` }} className={pr.units ? 'is-hi' : 'is-zero'}/></div>
-      <p className="pz-dial-num"><b>{pr.units}</b> impulse items</p>
-      <p className="pz-caption">{persona.probe.model}. {pr.note}.</p>
-    </div>
+    <p className="pz-panels-key"><span className="k-a"/> Layout A <span className="k-b"/> Layout B · one dot = one shopper · y: impulse buys in the trip</p>
   </div>;
 }
 
@@ -497,4 +585,40 @@ export function OfflineOnline({ groups }: { groups: OOGroup[] }) {
     </svg>
     <figcaption><i className="oo-key is-before"/> untuned <i className="oo-key is-after"/> tuned</figcaption>
   </figure>;
+}
+
+
+/** How LoRA works, as matrix maths: W stays frozen; the update is the product of two thin matrices, B × A. */
+export function LoraDiagram() {
+  return (
+    <figure className="pz-lora" aria-label="How LoRA works: the big weight matrix W (3,584 by 3,584) is frozen. The update is the product of two thin matrices, B (3,584 by 16) times A (16 by 3,584). The adapted weights are W plus B times A.">
+      <svg viewBox="0 0 900 240" role="img" aria-hidden="true">
+        <defs>
+          <pattern id="lo-gw" width="14" height="14" patternUnits="userSpaceOnUse"><path d="M14 0H0V14" className="lo-gridw"/></pattern>
+          <pattern id="lo-gt" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M10 0H0V10" className="lo-gridt"/></pattern>
+        </defs>
+        <text x="20" y="20" className="lo-h">Frozen</text>
+        <rect x="20" y="40" width="160" height="160" className="lo-frozen"/><rect x="20" y="40" width="160" height="160" fill="url(#lo-gw)"/>
+        <text x="100" y="125" textAnchor="middle" className="lo-b">W</text>
+        <text x="100" y="222" textAnchor="middle" className="lo-s">3,584 × 3,584</text>
+        <text x="215" y="130" textAnchor="middle" className="lo-op">+</text>
+        <text x="250" y="20" className="lo-h lo-ht">Trained (the adapter)</text>
+        <rect x="250" y="40" width="22" height="160" className="lo-train"/><rect x="250" y="40" width="22" height="160" fill="url(#lo-gt)"/>
+        <text x="261" y="125" textAnchor="middle" className="lo-b2" transform="rotate(0)">B</text>
+        <text x="261" y="222" textAnchor="middle" className="lo-s">3,584 × 16</text>
+        <text x="298" y="128" textAnchor="middle" className="lo-op">×</text>
+        <rect x="325" y="106" width="160" height="22" className="lo-train"/><rect x="325" y="106" width="160" height="22" fill="url(#lo-gt)"/>
+        <text x="405" y="98" textAnchor="middle" className="lo-b2">A</text>
+        <text x="405" y="150" textAnchor="middle" className="lo-s">16 × 3,584</text>
+        <text x="520" y="130" textAnchor="middle" className="lo-op">=</text>
+        <rect x="555" y="40" width="160" height="160" className="lo-sum"/><rect x="555" y="40" width="160" height="160" fill="url(#lo-gw)"/>
+        <text x="635" y="125" textAnchor="middle" className="lo-b">W′</text>
+        <text x="635" y="222" textAnchor="middle" className="lo-s">W + B × A</text>
+        <text x="740" y="112" className="lo-s">B × A is a full-size</text>
+        <text x="740" y="130" className="lo-s">update built from</text>
+        <text x="740" y="148" className="lo-s">far fewer numbers.</text>
+      </svg>
+      <figcaption>The base model’s weights stay frozen; only A and B are trained.</figcaption>
+    </figure>
+  );
 }
